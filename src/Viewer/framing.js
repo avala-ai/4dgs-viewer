@@ -30,8 +30,14 @@ export async function frameCamera(
   // A file the visitor has already moved on from does not get to put a frame on the canvas
   // or move the camera; its caller will discard the rest of this open too.
   if (!isCurrent()) return [];
+  const batch = playable.preparePlayback ? playable.temporalBatchSync(0) : null;
+  const showLanding = (renderer) => {
+    if (batch === null || !renderer?.setTemporalLanding(batch, 0, first.count)) {
+      renderer?.setFrame(first);
+    }
+  };
   const landingRenderer = currentRenderer();
-  landingRenderer?.setFrame(first);
+  showLanding(landingRenderer);
   if (camera === null) return [];
 
   const warnings = [];
@@ -61,7 +67,7 @@ export async function frameCamera(
   // renderer has no GPU copy of time zero; reinstall that landing answer before the
   // caller marks zero rendered. Avoid a duplicate upload when the renderer is unchanged.
   const settledRenderer = currentRenderer();
-  if (settledRenderer !== landingRenderer) settledRenderer?.setFrame(first);
+  if (settledRenderer !== landingRenderer) showLanding(settledRenderer);
   // Fixed probes can all miss a narrow visibility interval. The Statistics AABB is scene-wide
   // and is therefore the authoritative fallback for a sparse but otherwise valid scene.
   const framing = bounds ?? boundsFromAabb(playable.statistics?.aabb);

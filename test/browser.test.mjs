@@ -750,6 +750,37 @@ describe("the viewer in a browser", { skip: available ? false : "no Chrome found
     await page.close();
   });
 
+  it("changes the rendered instant within an indexed batch without uploading splat textures", async () => {
+    const page = await viewer(PRESERVE_BUFFER, TRACK_UPLOADS_AND_FAST_CLOCK);
+    const fixture = "MixedLifetimes-SHBitsLow-SHDegree3-UseChunkIndex-UseChunks-UseCrc.4dgs";
+    try {
+      await page.evaluate(pickFile, `${site.base}/corpus/${fixture}`);
+      await page.waitFor(opened);
+      const landing = await page.evaluate(countDrawnPixels);
+      assert.ok(landing.drawn > 0);
+      const landingUploads = await page.evaluate(() => globalThis.__viewerFrameUploads);
+
+      // Both seeks are inside the first [0, 0.5) chunk boundary. The first seek
+      // enters GPU temporal mode and uploads its batch. The second only changes time.
+      await page.evaluate(seekFraction, 0.1 / 8);
+      await page.waitFor(() => [...document.querySelectorAll("span")]
+        .some((span) => span.textContent.startsWith("0.100 / ")));
+      const first = await page.evaluate(countDrawnPixels);
+      const uploads = await page.evaluate(() => globalThis.__viewerFrameUploads);
+      assert.ok(uploads > landingUploads, "the temporal batch should upload on the first seek");
+
+      await page.evaluate(seekFraction, 0.348 / 8);
+      await page.waitFor(() => [...document.querySelectorAll("span")]
+        .some((span) => span.textContent.startsWith("0.348 / ")));
+      const second = await page.evaluate(countDrawnPixels);
+      assert.ok(second.drawn > 0);
+      assert.notEqual(second.hash, first.hash, "time should change the rendered picture");
+      assert.equal(await page.evaluate(() => globalThis.__viewerFrameUploads), uploads);
+    } finally {
+      await page.close();
+    }
+  });
+
   it("accumulates repeated keyboard-style scrubs before the readout catches up", async () => {
     const page = await viewer();
     await page.evaluate(pickFile, `${site.base}/corpus/${VALID}`);
